@@ -222,10 +222,13 @@ class FeedbackMixin:
             return
         try:
             from tray_icon import TrayIcon
+            from gnome_shortcut import can_edit_shortcut
             # Restart/Stop only make sense when systemd manages the service
             tray = TrayIcon(get_state=self._tray_state, on_action=self._on_tray_action,
                             service_controls=self._running_as_service_unit(),
-                            long_form=lambda: self.config.get_setting('recording_mode') == 'long_form')
+                            long_form=lambda: self.config.get_setting('recording_mode') == 'long_form',
+                            shortcut_editor=(self.config.get_setting('external_bindings', False)
+                                             and can_edit_shortcut()))
             if tray.start():
                 self.tray_icon = tray
                 log("[INIT] Tray icon enabled")
@@ -285,6 +288,14 @@ class FeedbackMixin:
 
     def _on_tray_action(self, action):
         """Run a tray menu action (called on its own thread)"""
+        if action == 'edit_shortcut':
+            from gnome_shortcut import open_editor
+            try:
+                open_editor()
+            except OSError as e:
+                log(f"[WARN] Failed to open the keyboard shortcut editor: {e}")
+                self._notify_user('hyprwhspr', 'Could not open the keyboard shortcut editor.')
+            return
         if action in ('restart', 'stop_service'):
             verb = 'restart' if action == 'restart' else 'stop'
             log(f"[TRAY] Service {verb} requested")

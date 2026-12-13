@@ -160,6 +160,14 @@ bind = SUPER ALT, I, exec, hyprwhspr record start --lang it
 bind = SUPER, ESCAPE, exec, hyprwhspr record cancel
 ```
 
+### Change the GNOME shortcut from the tray
+
+With `external_bindings` and `tray_icon_enabled` on, GNOME's tray menu can edit
+an existing custom shortcut whose command is `hyprwhspr record toggle`.
+Click the microphone icon and choose **Keyboard shortcut…**. Press a function
+key or a combination with Ctrl, Alt, or Super, then click **Save**. GNOME applies
+the change immediately. Close the window or press Esc to cancel.
+
 ## Running without keyboard access
 
 With `grab_keys: false` (default), hyprwhspr can start even if you are not in the `input` group, but the global shortcut will not work. Control recording via:

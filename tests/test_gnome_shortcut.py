@@ -1,0 +1,70 @@
+"""GNOME shortcut discovery and saving without touching the desktop."""
+
+import shlex
+import sys
+import types
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib' / 'src'))
+
+import gnome_shortcut
+
+
+class GnomeShortcutTests(unittest.TestCase):
+    def setUp(self):
+        self.shortcut = self.setting('/dictation/', '"/some path/hyprwhspr" record toggle', 'F6')
+        self.other = self.setting('/other/', 'other-app', 'F7')
+        self.shortcuts = [self.shortcut, self.other]
+        self.enterContext(patch.object(gnome_shortcut, '_custom_shortcuts',
+                                       return_value=self.shortcuts))
+        self.gio = Mock()
+        repository = types.SimpleNamespace(
+            GLib=types.SimpleNamespace(Error=ValueError,
+                                       shell_parse_argv=lambda command: (True, shlex.split(command))),
+            Gtk=types.SimpleNamespace(accelerator_parse=lambda binding: (True, binding, 0),
+                                      accelerator_name=lambda keyval, _: keyval),
+            Gio=self.gio,
+        )
+        self.enterContext(patch.dict(sys.modules, {'gi.repository': repository}))
+
+    @staticmethod
+    def setting(path, command, binding):
+        values = {'command': command, 'binding': binding, 'name': 'Other application'}
+        setting = Mock()
+        setting.get_property.return_value = path
+        setting.get_string.side_effect = values.__getitem__
+
+        def set_string(key, value):
+            values[key] = value
+            return True
+
+        setting.set_string.side_effect = set_string
+        return setting
+
+    def test_save_updates_only_the_existing_dictation_binding(self):
+        self.assertIsNone(gnome_shortcut._save_shortcut('/dictation/', 'F6', 'F8'))
+        self.shortcut.set_string.assert_called_once_with('binding', 'F8')
+        self.other.set_string.assert_not_called()
+        self.gio.Settings.sync.assert_called_once_with()
+
+    def test_conflict_and_external_edit_leave_settings_untouched(self):
+        self.assertIn('Other application', gnome_shortcut._save_shortcut('/dictation/', 'F6', 'F7'))
+        self.assertIn('changed', gnome_shortcut._save_shortcut('/dictation/', 'F5', 'F8'))
+        self.shortcut.set_string.assert_not_called()
+        self.other.set_string.assert_not_called()
+
+    def test_ambiguous_dictation_shortcuts_are_not_edited(self):
+        self.shortcuts.append(self.setting('/duplicate/', 'hyprwhspr record toggle', 'F9'))
+        self.assertIsNone(gnome_shortcut._toggle_shortcut(self.shortcuts))
+
+    def test_other_recording_actions_are_not_selected(self):
+        self.shortcuts[:] = [self.setting('/stop/', 'hyprwhspr record stop', 'F9')]
+        self.assertIsNone(gnome_shortcut._toggle_shortcut(self.shortcuts))
+
+    def test_rejected_write_is_reported(self):
+        self.shortcut.set_string.side_effect = None
+        self.shortcut.set_string.return_value = False
+        self.assertIn('could not save', gnome_shortcut._save_shortcut('/dictation/', 'F6', 'F8'))
+        self.gio.Settings.sync.assert_not_called()
