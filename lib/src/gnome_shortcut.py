@@ -21,6 +21,7 @@ SYSTEM_SHORTCUT_SCHEMAS = (
     'org.gnome.shell.keybindings',
     MEDIA_KEYS,
 )
+ABOVE_TAB_KEYCODE = 0x29 + 8  # KEY_GRAVE plus the XKB keycode offset
 
 
 def _custom_shortcuts():
@@ -78,15 +79,33 @@ def open_editor():
     subprocess.run([sys.executable, str(Path(__file__).resolve())], check=True)
 
 
+def _enabled_extension_schemas():
+    from gi.repository import Gio, GLib
+
+    interface = 'org.gnome.Shell.Extensions'
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        reply = bus.call_sync(interface, '/org/gnome/Shell/Extensions', interface,
+                              'ListExtensions', None, GLib.VariantType.new('(a{sa{sv}})'),
+                              Gio.DBusCallFlags.NONE, 750, None)
+    except GLib.Error:
+        return
+    for extension in reply.unpack()[0].values():
+        schema_id = extension.get('settings-schema', '')
+        if (extension.get('state') == 1 and isinstance(schema_id, str)
+                and schema_id.startswith('org.gnome.shell.extensions.')):
+            yield schema_id
+
+
 def _system_bindings():
     from gi.repository import Gio
 
     source = Gio.SettingsSchemaSource.get_default()
     if source is None:
         return
-    for schema_id in SYSTEM_SHORTCUT_SCHEMAS:
+    for schema_id in dict.fromkeys((*SYSTEM_SHORTCUT_SCHEMAS, *_enabled_extension_schemas())):
         schema = source.lookup(schema_id, True)
-        if schema is None:
+        if schema is None or schema.get_path() is None:
             continue
         settings = Gio.Settings.new_full(schema, None, None)
         for key in schema.list_keys():
@@ -133,8 +152,20 @@ def _candidate(keyval, modifiers):
 def _same_accelerator(binding, candidate):
     from gi.repository import Gtk
 
-    valid, keyval, modifiers = Gtk.accelerator_parse(binding)
-    return valid and Gtk.accelerator_name(keyval, modifiers) == candidate
+    bindings = [binding]
+    if binding.endswith('Above_Tab'):
+        from gi.repository import Gdk
+
+        mapped, _, keyvals = Gdk.Display.get_default().map_keycode(ABOVE_TAB_KEYCODE)
+        if mapped:
+            prefix = binding.removesuffix('Above_Tab')
+            names = {Gdk.keyval_name(keyval) for keyval in keyvals if keyval}
+            bindings = [prefix + name for name in names if name]
+    for binding in bindings:
+        valid, keyval, modifiers = Gtk.accelerator_parse(binding)
+        if valid and Gtk.accelerator_name(keyval, modifiers) == candidate:
+            return True
+    return False
 
 
 def _save_shortcut(path, old_binding, new_binding):

@@ -28,6 +28,11 @@ class GnomeShortcutTests(unittest.TestCase):
                                        shell_parse_argv=lambda command: (True, shlex.split(command))),
             Gtk=types.SimpleNamespace(accelerator_parse=lambda binding: (True, binding, 0),
                                       accelerator_name=lambda keyval, _: keyval),
+            Gdk=types.SimpleNamespace(
+                Display=types.SimpleNamespace(get_default=lambda: types.SimpleNamespace(
+                    map_keycode=lambda _: (True, [], [1, 2]))),
+                keyval_name={1: 'grave', 2: 'asciitilde'}.__getitem__,
+            ),
             Gio=self.gio,
         )
         self.enterContext(patch.dict(sys.modules, {'gi.repository': repository}))
@@ -62,6 +67,11 @@ class GnomeShortcutTests(unittest.TestCase):
         self.assertIn('GNOME system action',
                       gnome_shortcut._save_shortcut('/dictation/', 'F6', '<Alt>F4'))
         self.shortcut.set_string.assert_not_called()
+
+    def test_mutter_above_tab_alias_matches_the_current_layout(self):
+        self.assertTrue(gnome_shortcut._same_accelerator('<Super>Above_Tab', '<Super>grave'))
+        self.assertTrue(gnome_shortcut._same_accelerator('<Super>Above_Tab', '<Super>asciitilde'))
+        self.assertFalse(gnome_shortcut._same_accelerator('<Alt>Above_Tab', '<Super>grave'))
 
     def test_ambiguous_dictation_shortcuts_are_not_edited(self):
         self.shortcuts.append(self.setting('/duplicate/', 'hyprwhspr record toggle', 'F9'))
