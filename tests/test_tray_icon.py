@@ -2,6 +2,7 @@
 import contextlib
 import io
 import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -69,6 +70,14 @@ class MenuTests(unittest.TestCase):
         items = tray_icon.menu_items('error', 'Microphone disconnected', False)
         self.assertEqual(items[0][1]['label'], 'hyprwhspr: Microphone disconnected')
         self.assertFalse(items[0][1]['enabled'])
+
+    def test_shortcut_editor_is_opt_in_and_near_top_of_menu(self):
+        tray = tray_icon.TrayIcon(get_state=lambda: ('ready', ''), on_action=mock.Mock(),
+                                 shortcut_editor=True)
+        self.assertNotIn(tray_icon.ITEM_SHORTCUT, self._labels('ready'))
+        self.assertEqual(tray._items()[2],
+                         (tray_icon.ITEM_SHORTCUT, {'label': 'Keyboard shortcut…'}))
+        self.assertEqual(tray_icon.menu_action(tray_icon.ITEM_SHORTCUT), 'edit_shortcut')
 
     def test_long_form_recording_pauses_submits_and_cancels(self):
         items = {i: p for i, p in tray_icon.menu_items('recording', '', False, long_form=True)}
@@ -341,6 +350,23 @@ class AppTrayActionTests(unittest.TestCase):
             ['systemctl', '--user', '--no-block', 'restart', 'hyprwhspr.service'],
             ['systemctl', '--user', '--no-block', 'stop', 'hyprwhspr.service'],
         ])
+        app._handle_control_command.assert_not_called()
+
+    def test_shortcut_action_opens_editor_instead_of_controlling_recording(self):
+        app = self._app()
+        with mock.patch('gnome_shortcut.open_editor') as open_editor:
+            app._on_tray_action('edit_shortcut')
+        open_editor.assert_called_once_with()
+        app._handle_control_command.assert_not_called()
+
+    def test_shortcut_editor_failure_notifies_user(self):
+        app = self._app()
+        app._notify_user = mock.Mock()
+        error = subprocess.CalledProcessError(1, 'shortcut editor')
+        with mock.patch('gnome_shortcut.open_editor', side_effect=error), \
+             contextlib.redirect_stdout(io.StringIO()):
+            app._on_tray_action('edit_shortcut')
+        app._notify_user.assert_called_once_with('hyprwhspr', 'Could not open the keyboard shortcut editor.')
         app._handle_control_command.assert_not_called()
 
     def test_off_by_default(self):

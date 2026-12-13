@@ -53,6 +53,7 @@ ITEM_RESTART_SERVICE = 8
 ITEM_STOP_SERVICE = 9
 ITEM_SUBMIT = 10
 ITEM_CANCEL = 11
+ITEM_SHORTCUT = 12
 
 ACTIONS = {
     ITEM_START: 'start',
@@ -63,6 +64,7 @@ ACTIONS = {
     ITEM_STOP_SERVICE: 'stop_service',
     ITEM_SUBMIT: 'submit',
     ITEM_CANCEL: 'cancel',
+    ITEM_SHORTCUT: 'edit_shortcut',
 }
 
 # Long-form states with a session to submit or cancel
@@ -174,7 +176,7 @@ MENU_XML = f"""
 """
 
 
-def menu_items(state, detail, service_controls, long_form=False):
+def menu_items(state, detail, service_controls, long_form=False, shortcut_editor=False):
     """Build the menu for a state as a list of (id, properties) with plain values."""
     label = STATES[state][1]
     if state == 'recording':
@@ -194,6 +196,8 @@ def menu_items(state, detail, service_controls, long_form=False):
         (2, {'type': 'separator'}),
         record,
     ]
+    if shortcut_editor:
+        items.insert(2, (ITEM_SHORTCUT, {'label': 'Keyboard shortcut…'}))
     if long_form and state in SESSION_STATES:
         items += [
             (ITEM_SUBMIT, {'label': 'Retry submit' if state == 'submit_failed' else 'Submit'}),
@@ -223,18 +227,21 @@ def _to_variant(value):
 class TrayIcon:
     """StatusNotifierItem that polls the app for its state and forwards menu clicks"""
 
-    def __init__(self, get_state, on_action, service_controls=False, long_form=None):
+    def __init__(self, get_state, on_action, service_controls=False, long_form=None,
+                 shortcut_editor=False):
         """
         Args:
             get_state: returns (state, detail); state is a key of STATES
             on_action: called with an action name from menu_action()
             service_controls: show Restart/Stop (only meaningful under systemd)
             long_form: returns True in long-form mode, for Pause/Submit/Cancel
+            shortcut_editor: show the keyboard shortcut action when supported
         """
         self.get_state = get_state
         self.long_form = long_form or (lambda: False)
         self.on_action = on_action
         self.service_controls = service_controls
+        self.shortcut_editor = shortcut_editor
         self.bus_name = f"org.kde.StatusNotifierItem-{os.getpid()}-1"
         self._state = 'loading'
         self._detail = ''
@@ -445,7 +452,8 @@ class TrayIcon:
     # ==================== dbusmenu ====================
 
     def _items(self):
-        return menu_items(self._state, self._detail, self.service_controls, self._long_form)
+        return menu_items(self._state, self._detail, self.service_controls, self._long_form,
+                          self.shortcut_editor)
 
     def _layout(self):
         children = [
