@@ -165,8 +165,9 @@ bind = SUPER, ESCAPE, exec, hyprwhspr record cancel
 With `external_bindings` and `tray_icon_enabled` on, GNOME's tray menu can edit
 an existing custom shortcut whose command is `hyprwhspr record toggle`.
 Click the microphone icon and choose **Keyboard shortcut…**. Press a function
-key or a combination with Ctrl, Alt, or Super, then click **Save**. GNOME applies
-the change immediately. Close the window or press Esc to cancel.
+key or a combination with Ctrl, Alt, or Super, then click **Save**. GNOME may
+ask to suspend global shortcuts while you enter the new combination. GNOME
+applies the change immediately. Close the window or press Esc to cancel.
 
 ## Running without keyboard access
 

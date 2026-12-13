@@ -292,7 +292,7 @@ class FeedbackMixin:
             from gnome_shortcut import open_editor
             try:
                 open_editor()
-            except OSError as e:
+            except (OSError, subprocess.CalledProcessError) as e:
                 log(f"[WARN] Failed to open the keyboard shortcut editor: {e}")
                 self._notify_user('hyprwhspr', 'Could not open the keyboard shortcut editor.')
             return

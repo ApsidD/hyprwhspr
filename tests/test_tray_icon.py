@@ -2,6 +2,7 @@
 import contextlib
 import io
 import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -356,6 +357,16 @@ class AppTrayActionTests(unittest.TestCase):
         with mock.patch('gnome_shortcut.open_editor') as open_editor:
             app._on_tray_action('edit_shortcut')
         open_editor.assert_called_once_with()
+        app._handle_control_command.assert_not_called()
+
+    def test_shortcut_editor_failure_notifies_user(self):
+        app = self._app()
+        app._notify_user = mock.Mock()
+        error = subprocess.CalledProcessError(1, 'shortcut editor')
+        with mock.patch('gnome_shortcut.open_editor', side_effect=error), \
+             contextlib.redirect_stdout(io.StringIO()):
+            app._on_tray_action('edit_shortcut')
+        app._notify_user.assert_called_once_with('hyprwhspr', 'Could not open the keyboard shortcut editor.')
         app._handle_control_command.assert_not_called()
 
     def test_off_by_default(self):

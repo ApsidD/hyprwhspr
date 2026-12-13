@@ -1,5 +1,6 @@
 """GNOME shortcut discovery and saving without touching the desktop."""
 
+import os
 import shlex
 import sys
 import types
@@ -19,6 +20,8 @@ class GnomeShortcutTests(unittest.TestCase):
         self.shortcuts = [self.shortcut, self.other]
         self.enterContext(patch.object(gnome_shortcut, '_custom_shortcuts',
                                        return_value=self.shortcuts))
+        self.enterContext(patch.object(gnome_shortcut, '_system_bindings',
+                                       return_value=['<Alt>F4']))
         self.gio = Mock()
         repository = types.SimpleNamespace(
             GLib=types.SimpleNamespace(Error=ValueError,
@@ -55,6 +58,11 @@ class GnomeShortcutTests(unittest.TestCase):
         self.shortcut.set_string.assert_not_called()
         self.other.set_string.assert_not_called()
 
+    def test_system_shortcut_conflict_leaves_settings_untouched(self):
+        self.assertIn('GNOME system action',
+                      gnome_shortcut._save_shortcut('/dictation/', 'F6', '<Alt>F4'))
+        self.shortcut.set_string.assert_not_called()
+
     def test_ambiguous_dictation_shortcuts_are_not_edited(self):
         self.shortcuts.append(self.setting('/duplicate/', 'hyprwhspr record toggle', 'F9'))
         self.assertIsNone(gnome_shortcut._toggle_shortcut(self.shortcuts))
@@ -68,3 +76,17 @@ class GnomeShortcutTests(unittest.TestCase):
         self.shortcut.set_string.return_value = False
         self.assertIn('could not save', gnome_shortcut._save_shortcut('/dictation/', 'F6', 'F8'))
         self.gio.Settings.sync.assert_not_called()
+
+    def test_write_that_does_not_persist_is_reported(self):
+        self.shortcut.set_string.side_effect = None
+        self.shortcut.set_string.return_value = True
+        self.assertIn('could not save', gnome_shortcut._save_shortcut('/dictation/', 'F6', 'F8'))
+        self.gio.Settings.sync.assert_called_once_with()
+
+    def test_failed_settings_probe_disables_only_the_editor(self):
+        with patch.dict(os.environ, {'XDG_CURRENT_DESKTOP': 'ubuntu:GNOME'}), \
+             patch.dict(sys.modules, {'gi': types.SimpleNamespace(require_version=Mock())}), \
+             patch.object(gnome_shortcut, '_custom_shortcuts', side_effect=RuntimeError('dconf unavailable')), \
+             patch.object(gnome_shortcut, 'log') as log:
+            self.assertFalse(gnome_shortcut.can_edit_shortcut())
+        log.assert_called_once()
