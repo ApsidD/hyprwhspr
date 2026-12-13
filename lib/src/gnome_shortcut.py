@@ -83,13 +83,10 @@ def _enabled_extension_schemas():
     from gi.repository import Gio, GLib
 
     interface = 'org.gnome.Shell.Extensions'
-    try:
-        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-        reply = bus.call_sync(interface, '/org/gnome/Shell/Extensions', interface,
-                              'ListExtensions', None, GLib.VariantType.new('(a{sa{sv}})'),
-                              Gio.DBusCallFlags.NONE, 750, None)
-    except GLib.Error:
-        return
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    reply = bus.call_sync(interface, '/org/gnome/Shell/Extensions', interface,
+                          'ListExtensions', None, GLib.VariantType.new('(a{sa{sv}})'),
+                          Gio.DBusCallFlags.NONE, 750, None)
     for extension in reply.unpack()[0].values():
         schema_id = extension.get('settings-schema', '')
         if (extension.get('state') == 1 and isinstance(schema_id, str)
@@ -169,9 +166,14 @@ def _same_accelerator(binding, candidate):
 
 
 def _save_shortcut(path, old_binding, new_binding):
-    from gi.repository import Gio
+    from gi.repository import Gio, GLib
 
-    if any(_same_accelerator(binding, new_binding) for binding in _system_bindings()):
+    try:
+        occupied = any(_same_accelerator(binding, new_binding) for binding in _system_bindings())
+    except GLib.Error as exc:
+        log(f"[TRAY] Could not check GNOME keyboard shortcuts: {exc}")
+        return 'Could not check GNOME shortcuts. Try saving again.'
+    if occupied:
         return 'Already used by a GNOME system action. Choose a different shortcut.'
     shortcuts = _custom_shortcuts()
     for other in shortcuts:

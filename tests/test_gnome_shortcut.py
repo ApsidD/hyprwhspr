@@ -68,6 +68,12 @@ class GnomeShortcutTests(unittest.TestCase):
                       gnome_shortcut._save_shortcut('/dictation/', 'F6', '<Alt>F4'))
         self.shortcut.set_string.assert_not_called()
 
+    def test_failed_system_shortcut_check_leaves_settings_untouched(self):
+        with patch.object(gnome_shortcut, '_system_bindings', side_effect=ValueError('timed out')):
+            self.assertIn('Could not check',
+                          gnome_shortcut._save_shortcut('/dictation/', 'F6', 'F8'))
+        self.shortcut.set_string.assert_not_called()
+
     def test_mutter_above_tab_alias_matches_the_current_layout(self):
         self.assertTrue(gnome_shortcut._same_accelerator('<Super>Above_Tab', '<Super>grave'))
         self.assertTrue(gnome_shortcut._same_accelerator('<Super>Above_Tab', '<Super>asciitilde'))
