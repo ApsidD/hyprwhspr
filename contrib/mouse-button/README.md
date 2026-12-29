@@ -6,6 +6,7 @@ Shell extension can catch them. This small user service reads one mouse directly
 
 - The button keeps its normal action in applications (Forward in a browser).
 - It is ignored while a process given with `--unless-running` exists, focused or not.
+  The check happens at the moment of the press.
 - The udev rule opens only this mouse to the logged-in user, never a keyboard.
 
 Set the USB id (`lsusb`), button (`middle`, `back`, `forward`) and process names in

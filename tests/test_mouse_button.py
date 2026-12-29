@@ -44,6 +44,8 @@ class MouseButtonTests(unittest.TestCase):
         for pid, name in (('10', 'bash'), ('11', 'dota2')):
             (self.root / pid).mkdir()
             (self.root / pid / 'comm').write_text(name + '\n')
+        (self.root / '9').mkdir()
+        (self.root / '9/comm').write_bytes(b'\xff\xfe\n')  # names need not be UTF-8
         self.assertTrue(mouse_button.running({'dota2'}, self.root))
         self.assertFalse(mouse_button.running({'dota'}, self.root))
         self.assertFalse(mouse_button.running(set(), self.root))

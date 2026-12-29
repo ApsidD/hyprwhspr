@@ -18,6 +18,7 @@ EV_SYN, EV_KEY, EV_MAX = 0x00, 0x01, 0x1f
 BUTTONS = {'middle': 0x112, 'back': 0x113, 'forward': 0x114}
 EVENT = struct.Struct('llHHi')
 EVIOCSMASK = 0x40104593
+EVIOCGID = 0x80084502
 RESCAN_SECONDS = 3  # the wireless mouse gets new nodes when it reconnects
 DEBOUNCE_SECONDS = 0.3
 
@@ -41,7 +42,7 @@ def find_nodes(vendor, product, button, sysfs=Path('/sys/class/input')):
 def running(names, proc=Path('/proc')):
     for comm in proc.glob('[0-9]*/comm'):
         try:
-            if comm.read_text().strip() in names:
+            if os.fsdecode(comm.read_bytes()).strip() in names:
                 return True
         except OSError:
             continue  # the process has exited
@@ -55,9 +56,13 @@ def is_press(data, button):
                for *_, kind, code, value in EVENT.iter_unpack(data[:whole]))
 
 
-def open_node(name, button):
+def open_node(name, vendor, product, button):
     fd = os.open(f'/dev/input/{name}', os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
     try:
+        # The name may have passed to another device since the scan.
+        ids = struct.unpack('4H', fcntl.ioctl(fd, EVIOCGID, bytes(8)))
+        if ids[1:3] != (int(vendor, 16), int(product, 16)):
+            raise OSError('another device took this node')
         # Have the kernel drop everything else, so motion never wakes this process.
         import ctypes
         for kind in range(EV_SYN + 1, EV_MAX):
@@ -98,7 +103,7 @@ def main():
             close(name)
         for name in sorted(nodes - set(opened)):
             try:
-                opened[name] = open_node(name, button)
+                opened[name] = open_node(name, vendor, product, button)
             except OSError as exc:
                 if name not in failed:
                     print(f'Cannot read {name}: {exc}', flush=True)
