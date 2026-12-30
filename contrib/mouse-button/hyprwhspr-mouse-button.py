@@ -2,29 +2,36 @@
 """Toggle hyprwhspr recording with one mouse button, except while given games run.
 
 GNOME shortcuts cannot hold mouse buttons, so this reads the mouse's evdev node.
-The device is not grabbed: applications keep receiving the button as usual.
+The device is not grabbed. With --exclusive the button alone is remapped in the
+kernel, while no such game runs, to a key code the desktop did not see on this mouse
+when it opened it and therefore drops. Pointer motion never passes through here.
 """
 
 import argparse
 import fcntl
 import os
 import select
+import signal
 import struct
 import subprocess
+import sys
 import time
 from pathlib import Path
 
 EV_SYN, EV_KEY, EV_MAX = 0x00, 0x01, 0x1f
 BUTTONS = {'middle': 0x112, 'back': 0x113, 'forward': 0x114}
+BTN_LEFT, KEY_F24 = 0x110, 194
 EVENT = struct.Struct('llHHi')
 EVIOCSMASK = 0x40104593
 EVIOCGID = 0x80084502
+EVIOCGKEYCODE, EVIOCSKEYCODE = 0x80084504, 0x40084504
+HID_BUTTON_PAGE = 0x90000
 RESCAN_SECONDS = 3  # the wireless mouse gets new nodes when it reconnects
 DEBOUNCE_SECONDS = 0.3
 
 
 def find_nodes(vendor, product, button, sysfs=Path('/sys/class/input')):
-    """Event nodes of the given USB device that have the button."""
+    """Event nodes of the given USB device that have the button, remapped or not."""
     nodes = set()
     for entry in sysfs.glob('event*'):
         device = entry / 'device'
@@ -34,7 +41,8 @@ def find_nodes(vendor, product, button, sysfs=Path('/sys/class/input')):
         except OSError:
             continue  # unplugged during the scan
         keys = sum(int(word, 16) << (64 * i) for i, word in enumerate(reversed(words)))
-        if ids == [vendor, product] and keys >> button & 1:
+        if (ids == [vendor, product] and keys >> BTN_LEFT & 1
+                and (keys >> button & 1 or keys >> KEY_F24 & 1)):
             nodes.add(entry.name)
     return nodes
 
@@ -52,12 +60,12 @@ def running(names, proc=Path('/proc')):
 def is_press(data, button):
     """True when the raw evdev data contains a press (not a release) of the button."""
     whole = len(data) - len(data) % EVENT.size
-    return any((kind, code, value) == (EV_KEY, button, 1)
+    return any(kind == EV_KEY and code in (button, KEY_F24) and value == 1
                for *_, kind, code, value in EVENT.iter_unpack(data[:whole]))
 
 
 def open_node(name, vendor, product, button):
-    fd = os.open(f'/dev/input/{name}', os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+    fd = os.open(f'/dev/input/{name}', os.O_RDWR | os.O_NONBLOCK | os.O_CLOEXEC)
     try:
         # The name may have passed to another device since the scan.
         ids = struct.unpack('4H', fcntl.ioctl(fd, EVIOCGID, bytes(8)))
@@ -68,7 +76,8 @@ def open_node(name, vendor, product, button):
         for kind in range(EV_SYN + 1, EV_MAX):
             codes = bytearray(96)
             if kind == EV_KEY:
-                codes[button // 8] = 1 << button % 8
+                for code in (button, KEY_F24):
+                    codes[code // 8] |= 1 << code % 8
             buffer = (ctypes.c_char * len(codes)).from_buffer(codes)
             fcntl.ioctl(fd, EVIOCSMASK, struct.pack('IIQ', kind, len(codes), ctypes.addressof(buffer)))
     except OSError:
@@ -77,18 +86,46 @@ def open_node(name, vendor, product, button):
     return fd
 
 
+def set_hidden(fd, button, hidden):
+    """Remap the button to F24, or back. Raises OSError if the mouse cannot do it."""
+    scancode = HID_BUTTON_PAGE + button - BTN_LEFT + 1
+    current = struct.unpack('II', fcntl.ioctl(fd, EVIOCGKEYCODE, struct.pack('II', scancode, 0)))[1]
+    if current not in (button, KEY_F24):
+        raise OSError(f'unexpected key code {current:#x} for the button')
+    wanted = KEY_F24 if hidden else button
+    if current != wanted:
+        fcntl.ioctl(fd, EVIOCSKEYCODE, struct.pack('II', scancode, wanted))
+        print('Button hidden from applications' if hidden else 'Button restored', flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--device', required=True, metavar='VENDOR:PRODUCT', help='USB id, e.g. 3554:f53e')
     parser.add_argument('--button', choices=BUTTONS, default='forward')
     parser.add_argument('--unless-running', action='append', default=[], metavar='PROCESS',
                         help='ignore the button while this process exists (repeatable)')
+    parser.add_argument('--exclusive', action='store_true',
+                        help='hide the button from applications unless such a process runs')
     parser.add_argument('command', nargs='+', help='command to run on press')
     args = parser.parse_args()
     vendor, product = args.device.lower().split(':')
     button = BUTTONS[args.button]
 
-    opened, failed, last_press = {}, set(), float('-inf')
+    games = set(args.unless_running)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    opened = {}
+    try:
+        listen(args, vendor, product, button, games, opened)
+    finally:
+        for fd in opened.values():
+            try:
+                set_hidden(fd, button, False)
+            except OSError:
+                pass  # unplugged; a reconnected mouse starts with the default mapping
+
+
+def listen(args, vendor, product, button, games, opened):
+    failed, last_press = set(), float('-inf')
     poller = select.poll()
 
     def close(name):
@@ -113,6 +150,15 @@ def main():
             poller.register(opened[name], select.POLLIN)
             print(f'Listening on {name}', flush=True)
 
+        hidden = args.exclusive and not running(games)
+        for name, fd in list(opened.items()):
+            try:
+                set_hidden(fd, button, hidden)
+            except OSError as exc:
+                if name not in failed:
+                    print(f'Cannot remap the button on {name}: {exc}', flush=True)
+                    failed.add(name)
+
         ready = {fd for fd, _ in poller.poll(RESCAN_SECONDS * 1000)}
         pressed = False
         for name, fd in list(opened.items()):
@@ -128,7 +174,7 @@ def main():
         if not pressed or now - last_press < DEBOUNCE_SECONDS:
             continue
         last_press = now
-        if running(set(args.unless_running)):
+        if running(games):
             print('Ignored: game is running', flush=True)
             continue
         try:

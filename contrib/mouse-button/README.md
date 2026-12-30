@@ -4,9 +4,13 @@ GNOME custom shortcuts do not accept mouse buttons, and Mutter hands clicks over
 Wayland windows straight to the application, so neither the shortcut editor nor a
 Shell extension can catch them. This small user service reads one mouse directly.
 
-- The button keeps its normal action in applications (Forward in a browser).
+- With `--exclusive` applications do not get the button (a browser no longer goes
+  Forward), except while such a process runs. Only that button is remapped, inside the
+  kernel driver; stopping the service or reconnecting the mouse undoes it.
+- Without `--exclusive` the button also keeps its normal action everywhere.
 - It is ignored while a process given with `--unless-running` exists, focused or not.
-  The check happens at the moment of the press.
+  Recording is checked at the moment of the press; the button returns to applications
+  within three seconds of the game starting.
 - The udev rule opens only this mouse to the logged-in user, never a keyboard.
 
 Gaming keyboards often expose a mouse node of their own (Razer DeathStalker V2 Pro,
