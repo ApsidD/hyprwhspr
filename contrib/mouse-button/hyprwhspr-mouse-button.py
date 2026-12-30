@@ -79,7 +79,7 @@ def open_node(name, vendor, product, button):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--device', required=True, metavar='VENDOR:PRODUCT', help='USB id, e.g. 1532:0290')
+    parser.add_argument('--device', required=True, metavar='VENDOR:PRODUCT', help='USB id, e.g. 3554:f53e')
     parser.add_argument('--button', choices=BUTTONS, default='forward')
     parser.add_argument('--unless-running', action='append', default=[], metavar='PROCESS',
                         help='ignore the button while this process exists (repeatable)')

@@ -4,7 +4,7 @@ PartOf=graphical-session.target
 After=graphical-session.target
 
 [Service]
-ExecStart=/usr/bin/python3 %h/.local/share/hyprwhspr/mouse-button/hyprwhspr-mouse-button.py --device 1532:0290 --button forward --unless-running dota2 -- %h/projects/hyprwhspr/bin/hyprwhspr record toggle
+ExecStart=/usr/bin/python3 %h/.local/share/hyprwhspr/mouse-button/hyprwhspr-mouse-button.py --device 3554:f53e --button forward --unless-running dota2 -- %h/projects/hyprwhspr/bin/hyprwhspr record toggle
 Restart=on-failure
 RestartSec=3
 
