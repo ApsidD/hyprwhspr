@@ -9,7 +9,10 @@ Shell extension can catch them. This small user service reads one mouse directly
   The check happens at the moment of the press.
 - The udev rule opens only this mouse to the logged-in user, never a keyboard.
 
-Set the USB id (`lsusb`), button (`middle`, `back`, `forward`) and process names in
+Gaming keyboards often expose a mouse node of their own (Razer DeathStalker V2 Pro,
+`1532:0290`, does), so do not trust the name alone. `/proc/bus/input/devices` lists names,
+ids and `eventN` nodes; `sudo head -c24 /dev/input/eventN | wc -c` prints 24 only once
+that device moves. Set the USB id, button (`middle`, `back`, `forward`) and process names in
 the `.service` file, and the same id in the `.rules` file. Then:
 
 ```bash
