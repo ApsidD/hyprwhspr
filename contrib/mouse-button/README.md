@@ -17,12 +17,15 @@ Gaming keyboards often expose a mouse node of their own (Razer DeathStalker V2 P
 `1532:0290`, does), so do not trust the name alone. `/proc/bus/input/devices` lists names,
 ids and `eventN` nodes; `sudo head -c24 /dev/input/eventN | wc -c` prints 24 only once
 that device moves. Set the USB id, button (`middle`, `back`, `forward`) and process names in
-the `.service` file, and the same id in the `.rules` file. Then:
+the `.service` file, and the same id in the `.rules`
+and `.quirks` files (there also the button: `BTN_MIDDLE`, `BTN_SIDE` or `BTN_EXTRA`). libinput
+reads the quirk at the next login. Then:
 
 ```bash
 install -Dm755 hyprwhspr-mouse-button.py -t ~/.local/share/hyprwhspr/mouse-button/
 install -Dm644 hyprwhspr-mouse-button.service -t ~/.config/systemd/user/
 sudo install -m644 71-hyprwhspr-mouse.rules -t /etc/udev/rules.d/
+sudo install -Dm644 local-overrides.quirks -t /etc/libinput/  # merge by hand if it exists
 sudo udevadm control --reload
 sudo udevadm trigger --action=change --subsystem-match=input
 systemctl --user daemon-reload
@@ -30,4 +33,4 @@ systemctl --user enable --now hyprwhspr-mouse-button
 journalctl --user -u hyprwhspr-mouse-button -f
 ```
 
-To remove it, disable the service, delete these three files and reload both managers.
+To remove it, disable the service, delete these four files and reload both managers.
