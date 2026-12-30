@@ -33,4 +33,5 @@ systemctl --user enable --now hyprwhspr-mouse-button
 journalctl --user -u hyprwhspr-mouse-button -f
 ```
 
-To remove it, disable the service, delete these four files and reload both managers.
+To remove it, disable the service, delete the script, unit and rule, remove the
+`[hyprwhspr dictation mouse]` section from `/etc/libinput/local-overrides.quirks`, and reload both managers.
