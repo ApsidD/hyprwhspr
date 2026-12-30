@@ -26,7 +26,8 @@ EVIOCSMASK = 0x40104593
 EVIOCGID = 0x80084502
 EVIOCGKEYCODE, EVIOCSKEYCODE = 0x80084504, 0x40084504
 HID_BUTTON_PAGE = 0x90000
-RESCAN_SECONDS = 3  # the wireless mouse gets new nodes when it reconnects
+CHECK_SECONDS = 3  # how soon a started game or a reconnected mouse is noticed
+RESCAN_SECONDS = 30  # device scan while a mouse is already open
 DEBOUNCE_SECONDS = 0.3
 COMMAND_SECONDS = 15
 
@@ -48,13 +49,23 @@ def find_nodes(vendor, product, codes, sysfs=Path('/sys/class/input')):
     return nodes
 
 
-def running(names, proc=Path('/proc')):
-    for comm in proc.glob('[0-9]*/comm'):
+def running(names, proc='/proc'):
+    # Plain system calls: this walks every process every few seconds.
+    names = {os.fsencode(name) for name in names}
+    for pid in os.listdir(proc) if names else ():
+        if not pid.isdigit():
+            continue
         try:
-            if os.fsdecode(comm.read_bytes()).strip() in names:
-                return True
+            fd = os.open(f'{proc}/{pid}/comm', os.O_RDONLY | os.O_CLOEXEC)
         except OSError:
             continue  # the process has exited
+        try:
+            if os.read(fd, 64).rstrip(b'\n') in names:
+                return True
+        except OSError:
+            pass
+        finally:
+            os.close(fd)
     return False
 
 
@@ -128,6 +139,7 @@ def main():
 def listen(args, vendor, product, button, games, opened):
     codes = (button, KEY_F24) if args.exclusive else (button,)
     failed, last_press, child, started = set(), float('-inf'), None, 0
+    nodes, scanned = set(), float('-inf')
     poller = select.poll()
 
     def close(name):
@@ -136,10 +148,12 @@ def listen(args, vendor, product, button, games, opened):
         os.close(fd)
 
     while True:
-        nodes = find_nodes(vendor, product, codes)
-        failed &= nodes
-        for name in set(opened) - nodes:
-            close(name)
+        if not opened or time.monotonic() - scanned > RESCAN_SECONDS:
+            scanned = time.monotonic()
+            nodes = find_nodes(vendor, product, codes)
+            failed &= nodes
+            for name in set(opened) - nodes:
+                close(name)
         for name in sorted(nodes - set(opened)):
             try:
                 opened[name] = open_node(name, vendor, product, codes)
@@ -161,7 +175,7 @@ def listen(args, vendor, product, button, games, opened):
                     print(f'Cannot remap the button on {name}: {exc}', flush=True)
                     failed.add(name)
 
-        ready = {fd for fd, _ in poller.poll(RESCAN_SECONDS * 1000)}
+        ready = {fd for fd, _ in poller.poll(CHECK_SECONDS * 1000)}
         pressed = False
         for name, fd in list(opened.items()):
             if fd not in ready:
