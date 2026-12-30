@@ -30,15 +30,21 @@ class MouseButtonTests(unittest.TestCase):
         self.device('event12', '1532', '0290', '3f0000 0 0 0 0')
         self.device('event10', '1532', '0290', 'e080ffdf01cfffff fffffffffffffffe')
         self.device('event28', '3554', 'f53e', '1f0000 0 0 0 0')
-        self.assertEqual(mouse_button.find_nodes('1532', '0290', FORWARD, self.root), {'event12'})
+        # The same mouse while the button is remapped to F24
+        self.device('event13', '1532', '0290', 'f0000 4 0 0 0')
+        self.assertEqual(mouse_button.find_nodes('1532', '0290', (FORWARD, mouse_button.KEY_F24), self.root),
+                         {'event12', 'event13'})
+        self.assertEqual(mouse_button.find_nodes('1532', '0290', (FORWARD,), self.root), {'event12'})
 
     def test_only_a_press_of_the_chosen_button_counts(self):
         def event(kind, code, value):
             return mouse_button.EVENT.pack(0, 0, kind, code, value)
 
-        self.assertTrue(mouse_button.is_press(event(1, FORWARD, 1) + event(0, 0, 0), FORWARD))
-        self.assertFalse(mouse_button.is_press(event(1, FORWARD, 0), FORWARD))
-        self.assertFalse(mouse_button.is_press(event(1, 0x113, 1) + event(2, 0, 1), FORWARD))
+        self.assertTrue(mouse_button.is_press(event(1, FORWARD, 1) + event(0, 0, 0), (FORWARD,)))
+        self.assertTrue(mouse_button.is_press(event(1, mouse_button.KEY_F24, 1), (FORWARD, mouse_button.KEY_F24)))
+        self.assertFalse(mouse_button.is_press(event(1, mouse_button.KEY_F24, 1), (FORWARD,)))
+        self.assertFalse(mouse_button.is_press(event(1, FORWARD, 0), (FORWARD,)))
+        self.assertFalse(mouse_button.is_press(event(1, 0x113, 1) + event(2, 0, 1), (FORWARD,)))
 
     def test_game_is_found_by_exact_process_name(self):
         for pid, name in (('10', 'bash'), ('11', 'dota2')):

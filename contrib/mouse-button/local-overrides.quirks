@@ -1,0 +1,8 @@
+# Keeps --exclusive correct when the compositor reopens the mouse (resume, VT switch)
+# while the button is remapped: always expect Forward, never F24, from this mouse.
+[hyprwhspr dictation mouse]
+MatchUdevType=mouse
+MatchBus=usb
+MatchVendor=0x3554
+MatchProduct=0xF53E
+AttrEventCode=+BTN_EXTRA;-KEY_F24;
